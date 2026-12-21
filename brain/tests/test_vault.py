@@ -5,7 +5,7 @@ import json
 import pytest
 
 from turbo import server
-from turbo.vault import Vault, is_vault, subfolders
+from turbo.vault import Vault, approved_root, is_vault, subfolders
 from test_turbo import rabbit, talk, until  # noqa: F401  (rabbit is a fixture)
 
 
@@ -78,3 +78,13 @@ async def test_no_vault_tools_without_chosen_folders(rabbit, tmp_path):
     await talk(ws)
     await until(ws, {"state": "done"})
     assert "vault_search" not in {t["name"] for t in fake.got[0]["session"]["tools"]}
+
+
+def test_vault_location_comes_from_the_host(tmp_path, monkeypatch):
+    monkeypatch.setenv("HOME", str(tmp_path))
+    assert approved_root("~/vault/") == tmp_path / "vault"
+    assert approved_root(str(tmp_path / "vault")) == tmp_path / "vault"
+    assert approved_root("/vault") is None
+    monkeypatch.delenv("TURBO_VAULT_DIR")
+    assert str(approved_root("/vault")) == "/vault"
+    assert approved_root("~/another") is None

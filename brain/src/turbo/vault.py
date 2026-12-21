@@ -35,9 +35,13 @@ def approved_root(path):
         return None
     configured = os.environ.get("TURBO_VAULT_DIR")
     roots = [configured] if configured else ["~/vault", "/vault"]
+    # Match text before any filesystem operation. Only expand host-defined paths.
+    requested = path.rstrip("/")
+    if requested.startswith("~/"):
+        requested = str(Path.home()) + requested[1:]
     for entry in roots:
         root = Path(entry).expanduser()
-        if root.is_absolute() and Path(path).expanduser() == root:
+        if root.is_absolute() and requested == str(root):
             return root
     return None
 
