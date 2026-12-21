@@ -97,6 +97,18 @@ name), plus history, the notebook and the last 20 recordings.
   `recordings/` in the config folder, so you can hear what the AI heard.
 - **The button does nothing:** Pynab may be asleep; see [what the rabbit taught us](docs/how-it-works.md#things-the-rabbit-taught-us).
 
+## Check security and updates
+
+Open [Checks](https://github.com/gcb2018/nabaztag-turbo/actions/workflows/checks.yml), choose **Run workflow**,
+leave **main** selected and start the run. Open the finished run for the summary. It checks known JavaScript
+and Python advisories, runs tests, builds the page and lists newer direct dependencies.
+Available updates alone do not fail the run. Nothing is installed on your rabbit or home server.
+
+The same report runs Mondays at 06:17 UTC. Tests, builds and dependency audits also run on pushes to main
+and pull requests. CodeQL and secret scanning report separately under
+[Security](https://github.com/gcb2018/nabaztag-turbo/security). Review Dependabot proposals in
+[pull requests](https://github.com/gcb2018/nabaztag-turbo/pulls).
+
 ## Development
 
 ```

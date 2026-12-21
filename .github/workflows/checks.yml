@@ -3,6 +3,9 @@ on:
   push:
     branches: [main]
   pull_request:
+  workflow_dispatch:
+  schedule:
+    - cron: "17 6 * * 1" # Monday, 06:17 UTC
 permissions:
   contents: read
 jobs:
@@ -22,7 +25,62 @@ jobs:
           python-version: "3.12"
           enable-cache: false
       - run: corepack enable && pnpm install --frozen-lockfile
-      - run: pnpm audit --audit-level=high
-      - run: pnpm lint && pnpm test && pnpm build && pnpm typecheck
-      - working-directory: brain
+      - name: Check JavaScript dependencies for known advisories
+        id: javascript
+        run: pnpm audit --audit-level=low
+      - name: Check Python dependencies for known advisories
+        id: python
+        if: ${{ !cancelled() }}
+        working-directory: brain
+        run: |
+          uv export --locked --no-emit-project > "$RUNNER_TEMP/requirements.txt"
+          uvx pip-audit==2.10.1 --disable-pip --no-deps --strict --progress-spinner off -r "$RUNNER_TEMP/requirements.txt"
+      - name: Test and build the control page
+        id: frontend
+        if: ${{ !cancelled() }}
+        run: pnpm lint && pnpm test && pnpm build && pnpm typecheck
+      - name: Test the brain and rabbit
+        id: backend
+        if: ${{ !cancelled() }}
+        working-directory: brain
         run: uv run --locked pytest -q
+      - name: Summarize checks and available updates
+        if: ${{ !cancelled() && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') }}
+        shell: bash
+        run: |
+          cat >> "$GITHUB_STEP_SUMMARY" <<'REPORT'
+          ## Nabaztag Turbo checks
+
+          | Check | Result |
+          | --- | --- |
+          | JavaScript advisories | ${{ steps.javascript.outcome }} |
+          | Python advisories | ${{ steps.python.outcome }} |
+          | Control page tests and build | ${{ steps.frontend.outcome }} |
+          | Brain and rabbit tests | ${{ steps.backend.outcome }} |
+
+          Review any failures in the job log. A newer version alone does not fail a check.
+
+          ### Available JavaScript updates
+          REPORT
+          # pnpm exits 1 for outdated packages. Validate the report before accepting that exit code.
+          file="$RUNNER_TEMP/outdated.json"
+          status=0
+          pnpm outdated --format json > "$file" || status=$?
+          test "$status" -le 1
+          jq -e 'type == "object" and all(.[]; .current and .latest)' "$file" >/dev/null
+          {
+            if jq -e 'length == 0' "$file" >/dev/null; then
+              echo "No updates reported."
+            else
+              echo '| Package | Installed | Latest |'
+              echo '| --- | --- | --- |'
+              jq -r 'to_entries[] | "| \(.key) | \(.value.current) | \(.value.latest) |"' "$file"
+            fi
+            echo
+            echo "### Direct Python dependencies"
+            echo "Newer versions appear alongside the installed versions when available."
+            echo
+            echo '~~~text'
+            uv tree --directory brain --locked --outdated --depth 1
+            echo '~~~'
+          } >> "$GITHUB_STEP_SUMMARY"
