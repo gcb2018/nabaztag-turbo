@@ -236,6 +236,8 @@ class Speaker:
                 await aplay.wait()
             if self.aplay is aplay:
                 self.aplay = None
+            return aplay.returncode == 0
+        return False
 
     def stop(self):
         """Stop now. Returns how many milliseconds were heard, or None if nothing was playing."""
@@ -419,6 +421,7 @@ class Body:
             ws = None
             try:
                 ws = self.brain = await WebSocket.connect(self.url, self.token)
+                await ws.send({"type": "playback_ready"})
                 log.info("connected to the brain")
                 while (message := await ws.receive()) is not None:
                     if isinstance(message, dict) and message.get("type") == "config":
@@ -462,11 +465,13 @@ class Body:
                 log.warning("brain: %s", message.get("text"))
                 await self.sorry()
             elif kind == "state" and state in ("done", "idle"):
-                asyncio.create_task(self._wind_down(turn))
+                asyncio.create_task(self._wind_down(turn, message.get("playback_id")))
 
-    async def _wind_down(self, turn):
+    async def _wind_down(self, turn, playback_id=None):
         log.info("waiting for the speaker to finish")
-        await self.speaker.finish()
+        played = await self.speaker.finish()
+        if playback_id:
+            await self._to_brain({"type": "playback", "id": playback_id, "ok": played and turn == self.turn})
         log.info("speaker done (turn %s, now %s, borrowed %s)", turn, self.turn, self.borrowed)
         if turn == self.turn and not self.recorder:
             self.give_back()

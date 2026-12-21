@@ -62,7 +62,8 @@ curl -fsS http://127.0.0.1:8765/api/speak -H 'Origin: http://127.0.0.1:8765' \
   -H 'Content-Type: application/json' -d '{"text":"Dinner is ready!"}'
 ```
 
-A successful response confirms audio was sent. The rabbit does not acknowledge playback.
+A chime precedes each message. The response includes `confirmed: true` when the rabbit’s audio player
+finishes successfully. Older body software reports delivery only (`confirmed: false`).
 Messages are never queued for later. An offline rabbit returns HTTP 503 and a busy or sleeping one returns 409.
 
 ## Configuration

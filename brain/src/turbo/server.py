@@ -4,7 +4,10 @@ The page only works on this computer, and only from its own address. With TURBO_
 the real rabbit can connect from the home network too, at /body and with its token.
 """
 
+import array
 import asyncio
+import math
+import secrets
 import base64
 import hashlib
 import hmac
@@ -189,6 +192,21 @@ TURN, PLAYING_UNTIL, SENDING, ASLEEP, HANDLING = (
 )
 
 
+PLAYBACK = web.ResponseKey("playback")
+
+
+def message_chime():
+    """Give the speaker time to start and listeners a cue before short messages."""
+    samples = array.array("h", bytes(4800))
+    for hz in (660, 880):
+        samples.extend(int(2400 * math.sin(math.pi * i / 4800) ** 2 * math.sin(2 * math.pi * hz * i / 24000))
+                       for i in range(4800))
+    return samples.tobytes() + bytes(14400)
+
+
+CHIME = message_chime()
+
+
 async def speak(request):
     """Send speech directly to the physical rabbit, outside its conversation."""
     app = request.app
@@ -232,6 +250,7 @@ async def speak(request):
         cost = speech_cost(text, len(audio))
         app[SPEND].add(cost)
         app[HISTORY].cost(None, "speaking", cost)
+        await brain.send_audio(CHIME)
         for start in range(0, len(audio), 24000):
             if ws.closed:
                 raise web.HTTPServiceUnavailable(text="The rabbit disconnected.")
@@ -240,8 +259,24 @@ async def speak(request):
             await brain.send_audio(bytes(audio[start:start + 24000]))
         if ws[TURN] != turn:
             raise web.HTTPConflict(text="A button press interrupted the message.")
-        await ws.send_json({"type": "state", "state": "done"})
-        return web.json_response({"sent": True})
+        done = {"type": "state", "state": "done"}
+        if PLAYBACK not in ws:  # Older rabbit software only supports delivery.
+            await ws.send_json(done)
+            return web.json_response({"sent": True, "confirmed": False})
+        done["playback_id"] = secrets.token_hex(8)
+        result = asyncio.get_running_loop().create_future()
+        ws[PLAYBACK] = (done["playback_id"], result)
+        try:
+            await ws.send_json(done)
+            try:
+                played = await asyncio.wait_for(result, 20 + len(audio) / (1000 * BYTES_PER_MS))
+            except TimeoutError:
+                raise web.HTTPGatewayTimeout(text="The rabbit did not confirm playback.")
+            if not played:
+                raise web.HTTPBadGateway(text="Playback failed or was interrupted.")
+            return web.json_response({"sent": True, "confirmed": True})
+        finally:
+            ws[PLAYBACK] = None
     except (ClientError, TimeoutError, ChainError, ConnectionError):
         raise web.HTTPBadGateway(text="Could not send audio. Check the connection and speech settings.")
     finally:
@@ -286,7 +321,15 @@ async def body_socket(request):
                 await brain.audio(msg.data)
             elif msg.type == WSMsgType.TEXT:
                 event = json.loads(msg.data)
-                if event.get("type") == "press":
+                if is_rabbit and event.get("type") == "playback_ready":
+                    ws.setdefault(PLAYBACK, None)
+                elif is_rabbit and event.get("type") == "playback" and ws.get(PLAYBACK):
+                    expected, result = ws[PLAYBACK]
+                    if event.get("id") == expected and not result.done():
+                        result.set_result(event.get("ok") is True)
+                elif event.get("type") == "press":
+                    if ws.get(PLAYBACK) and not ws[PLAYBACK][1].done():
+                        ws[PLAYBACK][1].set_result(False)
                     ws[TURN] += 1
                     ws[PLAYING_UNTIL] = 0
                     if not key:
@@ -317,6 +360,8 @@ async def body_socket(request):
     except (ConnectionError, ValueError, AttributeError) as e:
         log.info("body left: %s", type(e).__name__)
     finally:
+        if ws.get(PLAYBACK) and not ws[PLAYBACK][1].done():
+            ws[PLAYBACK][1].set_result(False)
         app[BODIES].pop(brain, None)
         if is_rabbit and not any(b.source == "rabbit" for b in app[BODIES]):
             app[RABBIT].update(online=False, since=time.time())

@@ -7,7 +7,7 @@ import { Button, Card, inputClass, PageTitle, Problem, Quiet } from "@/component
 export default function MessagePage() {
   const [text, setText] = useState("");
   const [sending, setSending] = useState(false);
-  const [sent, setSent] = useState(false);
+  const [sent, setSent] = useState("");
   const [error, setError] = useState("");
 
   async function send(event: FormEvent) {
@@ -15,7 +15,7 @@ export default function MessagePage() {
     if (sending || !text.trim()) return;
     setSending(true);
     setError("");
-    setSent(false);
+    setSent("");
     try {
       const response = await fetch("/api/speak", {
         method: "POST",
@@ -26,7 +26,7 @@ export default function MessagePage() {
         setError(await response.text());
         return;
       }
-      setSent(true);
+      setSent((await response.json()).confirmed ? "The rabbit finished playback." : "Audio sent. Playback unconfirmed.");
       setText("");
     } catch {
       setError("Connection lost. Check whether the rabbit spoke before sending again.");
@@ -47,13 +47,13 @@ export default function MessagePage() {
           </div>
           <textarea id="message" rows={5} className={inputClass} maxLength={500}
             placeholder="Dinner’s ready!" disabled={sending} value={text}
-            onChange={(e) => { setText(e.target.value); setSent(false); setError(""); }} />
+            onChange={(e) => { setText(e.target.value); setSent(""); setError(""); }} />
           <Quiet>OpenAI generates the audio. The message stays out of conversation history.</Quiet>
           <div className="mt-5 flex flex-wrap items-center gap-3">
             <Button type="submit" className="flex items-center gap-2" disabled={sending || !text.trim()}>
-              <Volume2 size={18} aria-hidden />{sending ? "Sending…" : "Read aloud"}
+              <Volume2 size={18} aria-hidden />{sending ? "Sending and playing…" : "Read aloud"}
             </Button>
-            <span role="status">{sent && "Audio sent to the rabbit."}</span>
+            <span role="status">{sent}</span>
           </div>
           <Problem text={error} />
         </form>

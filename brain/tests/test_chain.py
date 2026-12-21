@@ -259,3 +259,24 @@ async def test_read_aloud(chain):
     assert (await speak("Busy")).status == 409
     assert len(fake.speeches) == 1
     await ws.close()
+
+
+@pytest.mark.parametrize("played", [True, False])
+async def test_message_waits_for_player(chain, played):
+    from turbo.settings import body_token
+    client, fake = chain
+    token = body_token(client.app[server.FOLDER])
+    ws = await client.ws_connect("/body", headers={"Authorization": f"Bearer {token}"})
+    await until(ws, {"type": "config"})
+    await ws.send_json({"type": "playback_ready"})
+    pending = asyncio.ensure_future(client.post("/api/speak", headers=client.origin, json={"text": "Hi"}))
+    frames = await until(ws, {"state": "done"})
+    assert frames[:-1] == [server.CHIME, SPEECH]
+    assert not pending.done()
+    await ws.send_json({"type": "playback", "id": frames[-1]["playback_id"], "ok": played})
+    response = await pending
+    if played:
+        assert (await response.json())["confirmed"]
+    else:
+        assert response.status == 502
+    await ws.close()
