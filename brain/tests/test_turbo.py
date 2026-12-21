@@ -161,8 +161,9 @@ async def test_a_question_gets_a_spoken_answer(rabbit):
     assert words["role"] == "user" and words["content"][0]["text"] == 'Speech-to-text: "How are you?"'
     assert "Speech-to-text:" in fake.got[0]["session"]["instructions"]
     assert fake.got[0]["session"]["audio"]["input"]["turn_detection"] is None
+    assert fake.got[0]["session"]["audio"]["input"]["transcription"]["model"] == "gpt-4o-transcribe"
     assert fake.got[0]["session"]["audio"]["input"]["noise_reduction"] is None  # it ate words on the rabbit
-    assert client.app[server.SPEND].today() == pytest.approx(0.096 + 0.0045 / 60)
+    assert client.app[server.SPEND].today() == pytest.approx(0.096 + 0.006 / 60)
 
 
 async def test_pressing_again_interrupts_and_tells_what_was_heard(rabbit):

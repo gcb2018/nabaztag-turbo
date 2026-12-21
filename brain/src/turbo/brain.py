@@ -19,7 +19,7 @@ from pathlib import Path
 import aiohttp
 
 from . import memory, vault as vaults
-from .settings import (MODELS, SEARCH_MODEL, TRANSCRIBE_MODEL, TRANSCRIBE_USD_PER_MINUTE, instructions,
+from .settings import (MODELS, SEARCH_MODEL, REALTIME_TRANSCRIBE_MODEL, REALTIME_TRANSCRIBE_USD_PER_MINUTE, instructions,
                        search_cost, usage_cost)
 
 log = logging.getLogger("turbo.brain")
@@ -225,7 +225,7 @@ class Brain:
             await self.send_json({"type": "state", "state": "idle"})
             await self.send_json({"type": "hint", "text": "Hold the button while you talk."})
             return
-        self._charge("listening", ms / 60_000 * TRANSCRIBE_USD_PER_MINUTE, ms / 1000)
+        self._charge("listening", ms / 60_000 * REALTIME_TRANSCRIBE_USD_PER_MINUTE, ms / 1000)
         log.info("%s: %.1f s of speech sent", self.source, ms / 1000)
         await self._send({"type": "input_audio_buffer.commit"})
         await self._mood("thinking")
@@ -330,7 +330,7 @@ class Brain:
                 "input": {
                     "format": {"type": "audio/pcm", "rate": 24000},
                     "turn_detection": None,
-                    "transcription": {"model": TRANSCRIBE_MODEL},
+                    "transcription": {"model": REALTIME_TRANSCRIBE_MODEL},
                     # Off: OpenAI's "near_field" filter (made for headsets) ate words from the rabbit's microphones.
                     # Replaying four recordings: with it, speech-to-text was right 3/4 and answers 2/4; without, 4/4.
                     # The brain already removes the microphone's rumble itself (remove_rumble).

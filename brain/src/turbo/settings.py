@@ -29,6 +29,9 @@ MODELS = {
 # Web search goes through a small, cheap model. Prices from OpenAI's price page on 2026-12-20.
 SEARCH_MODEL = "gpt-6-luna"
 SEARCH_PRICE = {"in": 0.10, "cached": 0.01, "out": 0.50, "per_search": 0.01}
+# The default transcriber returned empty text on three short rabbit recordings.
+REALTIME_TRANSCRIBE_MODEL = "gpt-4o-transcribe"
+REALTIME_TRANSCRIBE_USD_PER_MINUTE = 0.006
 TRANSCRIBE_MODEL = "gpt-transcribe"
 TRANSCRIBE_USD_PER_MINUTE = 0.0045
 
