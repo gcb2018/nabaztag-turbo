@@ -1,7 +1,7 @@
 # Nabaztag Turbo brain: the page (built with Node) and the Python brain in one image.
 # Run it with compose.yaml: `docker compose up -d`, then open http://<this computer>:8765.
 
-FROM node:22-slim AS page
+FROM node:25-slim AS page
 WORKDIR /app
 RUN corepack enable
 COPY package.json pnpm-lock.yaml ./
