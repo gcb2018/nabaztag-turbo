@@ -5,6 +5,7 @@ on the Settings page. Hidden folders (.obsidian, .git, .trash) and anything that
 """
 
 import json
+import os
 import re
 from pathlib import Path
 
@@ -28,6 +29,19 @@ READ_TOOL = {
 TOOLS = [SEARCH_TOOL, READ_TOOL]
 
 
+def approved_root(path):
+    """Only host configuration can grant access to a vault."""
+    if not path.startswith(("/", "~/")):
+        return None
+    configured = os.environ.get("TURBO_VAULT_DIR")
+    roots = [configured] if configured else ["~/vault", "/vault"]
+    for entry in roots:
+        root = Path(entry).expanduser()
+        if root.is_absolute() and Path(path).expanduser() == root:
+            return root
+    return None
+
+
 def is_vault(path):
     p = Path(path).expanduser()
     return p.is_dir() and (p / ".obsidian").is_dir()
@@ -40,7 +54,7 @@ def subfolders(path, depth=2):
 
     def walk(folder, level):
         for child in sorted(folder.iterdir(), key=lambda c: c.name.lower()):
-            if child.is_dir() and not child.name.startswith(".") and child.name not in SKIP:
+            if not child.is_symlink() and child.is_dir() and not child.name.startswith(".") and child.name not in SKIP:
                 out.append(child.relative_to(root).as_posix())
                 if level < depth:
                     walk(child, level + 1)
@@ -70,10 +84,10 @@ class Vault:
         seen = []
         for folder in (["."] if "." in self.folders else self.folders):
             base = (self.root / folder).resolve()
-            if not base.is_dir() or not str(base).startswith(str(self.root)):
+            if not base.is_relative_to(self.root) or not base.is_dir():
                 continue
             for file in base.rglob("*.md"):
-                if self._allowed(file) and file not in seen:
+                if not file.is_symlink() and self._allowed(file) and file not in seen:
                     seen.append(file)
                     if len(seen) >= MAX_FILES:
                         return seen

@@ -16,7 +16,7 @@ import time
 import logging
 import mimetypes
 import os
-import re
+from html.parser import HTMLParser
 from pathlib import Path
 from urllib.parse import urlsplit
 
@@ -66,7 +66,6 @@ def password_ok(request):
     except (ValueError, UnicodeDecodeError):
         return False
     return hmac.compare_digest(given.encode(), page_password(request.app[FOLDER]).encode())
-INLINE_SCRIPT = re.compile(rb"<script(?![^>]*\bsrc=)[^>]*>(.*?)</script>", re.S)
 TYPES = {".js": "text/javascript", ".css": "text/css", ".html": "text/html", ".txt": "text/plain",
          ".svg": "image/svg+xml", ".ico": "image/x-icon", ".woff2": "font/woff2", ".json": "application/json"}
 
@@ -123,10 +122,31 @@ def _web_file(root, path):
     return None
 
 
+class InlineScripts(HTMLParser):
+    """Hash only inline script contents in the trusted static export."""
+
+    def __init__(self):
+        super().__init__()
+        self.inline = False
+        self.hashes = []
+
+    def handle_starttag(self, tag, attrs):
+        self.inline = tag == "script" and "src" not in dict(attrs)
+
+    def handle_endtag(self, tag):
+        self.inline = False
+
+    def handle_data(self, data):
+        if self.inline:
+            digest = hashlib.sha256(data.encode()).digest()
+            self.hashes.append(f"'sha256-{base64.b64encode(digest).decode()}'")
+
+
 def _csp(html):
-    """Next.js puts its start-up data in inline scripts: allow exactly those, by their hash."""
-    hashes = " ".join(f"'sha256-{base64.b64encode(hashlib.sha256(s).digest()).decode()}'"
-                      for s in INLINE_SCRIPT.findall(html))
+    parser = InlineScripts()
+    parser.feed(html.decode("utf-8").replace("\r\n", "\n").replace("\r", "\n"))
+    parser.close()
+    hashes = " ".join(parser.hashes)
     return (f"default-src 'self'; script-src 'self' {hashes}; style-src 'self' 'unsafe-inline'; "
             "frame-ancestors 'none'")
 
@@ -454,10 +474,11 @@ async def set_balance(request):
 
 async def vault_folders(request):
     """The folders of an Obsidian vault, to choose from. Only for a real vault, so the page can't browse the Mac."""
-    path = request.query.get("path", "")[:300]
-    if not path.startswith(("/", "~/")) or not vaults.is_vault(path):
-        return web.json_response({"ok": False, "error": "That isn't an Obsidian vault (it has no .obsidian folder)."})
-    return web.json_response({"ok": True, "folders": vaults.subfolders(path)})
+    root = vaults.approved_root(request.query.get("path", ""))
+    if not root or not vaults.is_vault(root):
+        return web.json_response({"ok": False, "error": "Choose an Obsidian vault allowed by the brain. "
+                                  "For a custom location set TURBO_VAULT_DIR on the host."})
+    return web.json_response({"ok": True, "folders": vaults.subfolders(root)})
 
 
 async def sources_status(request):
@@ -545,7 +566,6 @@ def make_app(folder=CONFIG_DIR, url=REALTIME_URL, search_url=SEARCH_URL, lan=Fal
 def main():
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s %(message)s")
     logging.getLogger("aiohttp.access").setLevel(logging.WARNING)
-    first_start = not (CONFIG_DIR / "page.password").exists()
     lan = os.environ.get("TURBO_LAN") == "1"
     hosts = [h for h in os.environ.get("TURBO_HOSTS", "").split(",") if h]
     app = make_app(lan=lan, hosts=hosts, notebook=memory.Notebook(), sources=Sources(CONFIG_DIR / "mcp.json"))
@@ -553,7 +573,6 @@ def main():
     print(f"Rabbit control page: http://localhost:{PORT}", flush=True)
     if lan:
         print(f"The rabbit can connect on port {PORT} at /body; the page needs a password from other computers", flush=True)
-        password = page_password(CONFIG_DIR)
-        if first_start:  # shown once, so a fresh install (or a container) can be opened right away
-            print(f"Page password (any user name): {password}  (kept in {CONFIG_DIR / 'page.password'})", flush=True)
+        page_password(CONFIG_DIR)
+        print(f"Page password file: {CONFIG_DIR / 'page.password'}", flush=True)
     web.run_app(app, host="0.0.0.0" if lan else "127.0.0.1", port=PORT, print=None)

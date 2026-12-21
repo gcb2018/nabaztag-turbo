@@ -1,6 +1,6 @@
 # Start:   docker compose up -d        Logs: docker compose logs -f        Update: git pull && docker compose up -d --build
 # Put your keys in ./config/keys.env (OPENAI_API_KEY=..., optional OPENROUTER_API_KEY / ANTHROPIC_API_KEY).
-# The page password is printed in the logs the first time, and kept in ./config/page.password.
+# The page password is kept in ./config/page.password.
 services:
   brain:
     build: .

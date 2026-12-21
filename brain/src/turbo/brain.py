@@ -583,8 +583,9 @@ class Brain:
     def _open_vault(self):
         """The notes vault, when it is switched on, points at a real vault and has folders chosen."""
         v = self.store.value["vault"]
-        if v["on"] and v["path"] and v["folders"] and vaults.is_vault(v["path"]):
-            return vaults.Vault(v["path"], v["folders"])
+        root = vaults.approved_root(v["path"])
+        if v["on"] and root and v["folders"] and vaults.is_vault(root):
+            return vaults.Vault(root, v["folders"])
         return None
 
     def _charge(self, kind, usd, seconds=0):

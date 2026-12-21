@@ -18,3 +18,21 @@ next-env.d.ts
 
 # Settings, keys and history when running with Docker
 /config/
+
+# Private brain and rabbit state, including custom config locations
+*.env.*
+*.token
+*.password
+*.pem
+*.key
+*.log
+*.db
+*.db-*
+*.sqlite*
+body.json
+turbo_body.json
+mcp.json
+settings.json
+spend.json
+notebook.md
+recordings/

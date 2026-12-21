@@ -679,3 +679,24 @@ def test_the_notebook_waits_for_a_busy_sync_lock(tmp_path):
     assert book._lock(wait=0.3) is None
     lock.rmdir()
     assert Notebook(tmp_path / "other.md").remember("No lock set.")["ok"]  # without TURBO_NOTEBOOK_LOCK
+
+
+def test_first_lan_start_keeps_password_out_of_logs(tmp_path, monkeypatch, capsys):
+    monkeypatch.setenv("TURBO_LAN", "1")
+    monkeypatch.setattr(server, "CONFIG_DIR", tmp_path)
+    monkeypatch.setattr(server, "make_app", lambda *args, **kwargs: {server.HISTORY: None})
+    monkeypatch.setattr(server.logging.Logger, "addHandler", lambda *args: None)
+    monkeypatch.setattr(web, "run_app", lambda *args, **kwargs: None)
+    server.main()
+    password = (tmp_path / "page.password").read_text().strip()
+    captured = capsys.readouterr()
+    assert password and password not in captured.out + captured.err
+    assert "page.password" in captured.out
+
+
+def test_script_hashes_ignore_external_scripts_and_comments():
+    from hashlib import sha256
+    page = b'<!-- <script>comment</script> --><script SRC = "a.js"></script><script>1 & 2</script>'
+    policy = server._csp(page)
+    assert policy.count("sha256-") == 1
+    assert base64.b64encode(sha256(b"1 & 2").digest()).decode() in policy

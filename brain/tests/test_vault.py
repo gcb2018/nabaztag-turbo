@@ -2,9 +2,16 @@
 
 import json
 
+import pytest
+
 from turbo import server
 from turbo.vault import Vault, is_vault, subfolders
 from test_turbo import rabbit, talk, until  # noqa: F401  (rabbit is a fixture)
+
+
+@pytest.fixture(autouse=True)
+def allowed_vault(tmp_path, monkeypatch):
+    monkeypatch.setenv("TURBO_VAULT_DIR", str(tmp_path / "vault"))
 
 
 def make_vault(root):
@@ -34,15 +41,15 @@ def test_only_chosen_folders_are_readable(tmp_path):
 def test_folders_to_choose_from(tmp_path):
     root = make_vault(tmp_path / "vault")
     assert is_vault(root) and not is_vault(tmp_path)
-    assert subfolders(root) == ["Home", "Home/outside", "Work"]
+    assert subfolders(root) == ["Home", "Work"]
 
 
 async def test_the_page_lists_folders_of_a_vault_only(rabbit, tmp_path):
     client, _ = rabbit
     root = make_vault(tmp_path / "vault")
     ok = await (await client.get("/api/vault/folders", params={"path": str(root)})).json()
-    assert ok == {"ok": True, "folders": ["Home", "Home/outside", "Work"]}
-    for path in (str(tmp_path), "/etc", "relative"):
+    assert ok == {"ok": True, "folders": ["Home", "Work"]}
+    for path in (str(make_vault(tmp_path / "other")), str(tmp_path), "/etc", "relative"):
         assert (await (await client.get("/api/vault/folders", params={"path": path})).json())["ok"] is False
 
 

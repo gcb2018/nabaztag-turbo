@@ -20,13 +20,18 @@ An unofficial community project, built on the work of the Nabaztag community (se
 
 ## Quick start
 
+Keep port 8765 on a trusted home network. The page and rabbit use unencrypted connections.
+See [security and private reporting](SECURITY.md) before connecting a vault or other services.
+
 **1. Start the brain.** With Docker:
 
 ```
 git clone https://github.com/gcb2018/nabaztag-turbo && cd nabaztag-turbo
-mkdir -p config && echo "OPENAI_API_KEY=sk-..." > config/keys.env
+mkdir -p config && chmod 700 config
+touch config/keys.env && chmod 600 config/keys.env
+nano config/keys.env  # add OPENAI_API_KEY= followed by your key
 TURBO_HOSTS=192.168.1.20 docker compose up -d      # the address you'll open the page with
-docker compose logs | grep "Page password"
+docker compose exec brain cat /config/page.password
 ```
 
 Or without Docker, as a background service:
@@ -68,7 +73,7 @@ Messages are never queued for later. An offline rabbit returns HTTP 503 and a bu
 
 ## Configuration
 
-Most settings are on the web page. Everything private stays in `~/.config/nabaztag-turbo`: API keys in
+Most settings are on the web page. The local configuration and history live in `~/.config/nabaztag-turbo`: API keys in
 `keys.env`, MCP servers in `mcp.json`, the page password in `page.password` (needed from other computers, any user
 name), plus history, the notebook and the last 20 recordings.
 
@@ -76,6 +81,7 @@ name), plus history, the notebook and the last 20 recordings.
 |---|---|
 | `TURBO_PORT` | Port, default 8765 |
 | `TURBO_LAN=1` | Listen on the home network, so the rabbit and other computers can connect |
+| `TURBO_VAULT_DIR` | Allow one Obsidian vault at this absolute path. Defaults to allowing `~/vault` and `/vault`. |
 | `TURBO_HOSTS` | Names and addresses the page may be opened by, e.g. `192.168.1.20,brain.local` |
 | `TURBO_CONFIG_DIR` | Config folder, default `~/.config/nabaztag-turbo` |
 | `TURBO_NOTEBOOK` | Notebook file, e.g. a note in your Obsidian vault (default `notebook.md` in the config folder) |

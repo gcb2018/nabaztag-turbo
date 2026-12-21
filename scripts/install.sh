@@ -167,5 +167,5 @@ curl -fs -o /dev/null "http://localhost:$PORT/" || fail "the brain did not start
 
 say ""
 say "The brain runs. Open http://localhost:$PORT here${IP:+, or http://$IP:$PORT from other computers}."
-say "Password for other computers (any user name): $(cat "$CONFIG/page.password" 2>/dev/null || echo 'in page.password')"
+say "Password file for other computers (any user name): $CONFIG/page.password"
 say "Next, connect the rabbit:  scripts/install-rabbit.sh root@<the rabbit's address>"
