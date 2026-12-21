@@ -25,6 +25,38 @@ An unofficial community project. Nabaztag is a trademark of its owners; this pro
 - An OpenAI API key with credit (always needed for speech), plus an OpenRouter or Anthropic key if you want those
   models.
 
+## Quick start
+
+**1. Start the brain**, on a computer that stays on. Either with Docker:
+
+```
+git clone https://github.com/gcb2018/nabaztag-turbo && cd nabaztag-turbo
+mkdir -p config && echo "OPENAI_API_KEY=sk-..." > config/keys.env
+TURBO_HOSTS=192.168.1.20 docker compose up -d      # the address you'll open the page with
+docker compose logs | grep "Page password"
+```
+
+Or without Docker (macOS or Linux; needs git, [uv](https://docs.astral.sh/uv/) and Node.js 20+), as a background
+service that starts again after a restart:
+
+```
+git clone https://github.com/gcb2018/nabaztag-turbo && cd nabaztag-turbo
+scripts/install.sh            # asks for your OpenAI key once; --no-service to only build
+```
+
+**2. Put it on the rabbit**, from the same computer. The rabbit needs Pynab and SSH access:
+
+```
+scripts/install-rabbit.sh root@192.168.1.30     # --dry-run first if you like
+```
+
+It copies the rabbit's program, tells it the brain's address and its token, installs the `turbo-body` service and
+waits until the rabbit has connected. With Docker, run it from the clone with the same `config` folder:
+`TURBO_CONFIG_DIR=./config scripts/install-rabbit.sh root@<rabbit>` (needs python3 on this computer).
+
+**3. Open the page** at `http://<brain>:8765`, choose how it answers and who it is, and hold the rabbit's head
+button to talk. Running either script again updates.
+
 ## How it fits together
 
 - **Brain** (`brain/src/turbo/brain.py`, Python): holds the conversation with OpenAI's Realtime API and picks moods.
@@ -128,20 +160,20 @@ Everything private lives in `~/.config/nabaztag-turbo` (or `TURBO_CONFIG_DIR`), 
 
 ### Updating
 
-A reload cuts a conversation off, so check nobody is talking to the rabbit first.
+A restart cuts a conversation off, so check nobody is talking to the rabbit first. `git pull`, then run the same
+command you installed with: `docker compose up -d --build`, or `scripts/install.sh`, and
+`scripts/install-rabbit.sh <rabbit>` when the rabbit's program changed. By hand:
 
 ```
 pnpm install && pnpm build                         # the page; live straight away
 cd brain && uv sync --no-dev --frozen              # then restart the brain, only when it changed
-
-# the rabbit: copy its program and restart it (SSH on port 2222, see below)
-ssh -p 2222 -o IPQoS=none root@<rabbit> 'cat > /opt/turbo/body.py && systemctl restart turbo-body' < brain/rabbit/turbo_body.py
 ```
 
 ### Things this rabbit taught us
 
-- **Login on port 2222, not 22.** SSH marks its traffic as urgent, and this Pi's wifi drops it. `/opt/turbo/door.py`
-  (service `turbo-door`) passes port 2222 to the normal login without that marking. Always add `-o IPQoS=none`.
+- **Login on port 2222, not 22.** SSH marks its traffic as urgent, and this Pi's wifi drops it. `brain/rabbit/door.py`
+  (service `turbo-door`, installed with `scripts/install-rabbit.sh --door`) passes port 2222 to the normal login
+  without that marking. Always add `-o IPQoS=none`.
 - **Wifi:** give it a 2.4 GHz-only network. It never settled on a mixed 2.4/5 GHz network.
 - **Microphone:** it only records properly at 16 kHz (Pynab's own rate). The ears must stay still while listening,
   because the motors are loud right next to the microphones. Both microphones are sent, and the brain uses the

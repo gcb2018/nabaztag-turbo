@@ -425,6 +425,7 @@ def make_app(folder=CONFIG_DIR, url=REALTIME_URL, search_url=SEARCH_URL, lan=Fal
 def main():
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s %(message)s")
     logging.getLogger("aiohttp.access").setLevel(logging.WARNING)
+    first_start = not (CONFIG_DIR / "page.password").exists()
     lan = os.environ.get("TURBO_LAN") == "1"
     hosts = [h for h in os.environ.get("TURBO_HOSTS", "").split(",") if h]
     app = make_app(lan=lan, hosts=hosts, notebook=memory.Notebook(), sources=Sources(CONFIG_DIR / "mcp.json"))
@@ -432,4 +433,7 @@ def main():
     print(f"Rabbit control page: http://localhost:{PORT}", flush=True)
     if lan:
         print(f"The rabbit can connect on port {PORT} at /body; the page needs a password from other computers", flush=True)
+        password = page_password(CONFIG_DIR)
+        if first_start:  # shown once, so a fresh install (or a container) can be opened right away
+            print(f"Page password (any user name): {password}  (kept in {CONFIG_DIR / 'page.password'})", flush=True)
     web.run_app(app, host="0.0.0.0" if lan else "127.0.0.1", port=PORT, print=None)

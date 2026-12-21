@@ -1,0 +1,10 @@
+node_modules
+.next
+out
+config
+brain/.venv
+**/__pycache__
+**/.pytest_cache
+*.raw
+*.wav
+.git
