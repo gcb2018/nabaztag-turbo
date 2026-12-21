@@ -1,0 +1,16 @@
+# Start:   docker compose up -d        Logs: docker compose logs -f        Update: git pull && docker compose up -d --build
+# Put your keys in ./config/keys.env (OPENAI_API_KEY=..., optional OPENROUTER_API_KEY / ANTHROPIC_API_KEY).
+# The page password is printed in the logs the first time, and kept in ./config/page.password.
+services:
+  brain:
+    build: .
+    ports:
+      - "8765:8765"
+    volumes:
+      - ./config:/config
+      # Optional: an Obsidian vault the rabbit may read (choose folders on the Settings page), read-only:
+      # - ~/vault:/vault:ro
+    environment:
+      # Names and addresses you open the page with, comma-separated, e.g. 192.168.1.20,brain.local
+      TURBO_HOSTS: ${TURBO_HOSTS:-}
+    restart: unless-stopped

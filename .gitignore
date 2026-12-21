@@ -15,3 +15,6 @@ next-env.d.ts
 # Recordings the rabbit keeps for debugging; never commit them.
 *.raw
 *.wav
+
+# Settings, keys and history when running with Docker
+/config/
