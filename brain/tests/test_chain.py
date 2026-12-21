@@ -233,3 +233,29 @@ async def test_the_chain_uses_connected_sources(chain, tmp_path):
     await until(ws, {"state": "done"})
     result = fake.chats[1]["body"]["messages"][-1]
     assert result["role"] == "tool" and "attic" in json.loads(result["content"])["result"]
+
+
+async def test_read_aloud(chain):
+    from turbo.settings import body_token
+    client, fake = chain
+
+    async def speak(text):
+        return await client.post("/api/speak", headers=client.origin, json={"text": text})
+
+    assert (await client.post("/api/speak", json={"text": "Hi"})).status == 403
+    assert (await speak("   ")).status == 400
+    assert (await speak("a" * 501)).status == 400
+    assert (await speak("Hi")).status == 503
+    token = body_token(client.app[server.FOLDER])
+    ws = await client.ws_connect("/body", headers={"Authorization": f"Bearer {token}"})
+    await until(ws, {"type": "config"})
+    assert (await speak(" Dinner is ready! ")).status == 200
+    assert SPEECH in await until(ws, {"state": "done"})
+    assert fake.speeches[0]["input"] == "Dinner is ready!"
+    assert not fake.chats and client.app[server.SPEND].today() > 0
+    assert (await speak("Again")).status == 409
+    await ws.send_json({"type": "press"})
+    await until(ws, {"state": "listening"})
+    assert (await speak("Busy")).status == 409
+    assert len(fake.speeches) == 1
+    await ws.close()

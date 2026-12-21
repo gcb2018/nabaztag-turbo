@@ -132,6 +132,27 @@ async def transcribe(http, key, pcm, url=f"{OPENAI}/audio/transcriptions"):
     return (data.get("text") or "").strip()
 
 
+async def speech_chunks(http, key, text, s, url):
+    body = {"model": TTS_MODEL, "input": text[:4000], "voice": s["voice"], "response_format": "pcm",
+            "speed": s["speed"]}
+    rest = b""
+    async with http.post(url, json=body, headers={"Authorization": f"Bearer {key}"},
+                         timeout=aiohttp.ClientTimeout(total=60)) as r:
+        if r.status >= 400:
+            raise ChainError(f"Text-to-speech {PROBLEMS.get(r.status, 'did not work')}.")
+        async for chunk in r.content.iter_chunked(9600):
+            chunk, rest = rest + chunk, b""
+            if len(chunk) % 2:
+                chunk, rest = chunk[:-1], chunk[-1:]
+            if chunk:
+                yield chunk
+
+
+def speech_cost(text, size):
+    seconds = size / BYTES_PER_MS / 1000
+    return len(text) / 4 * TTS_PRICE["text_in"] / 1_000_000 + seconds / 60 * TTS_USD_PER_MINUTE
+
+
 # --- the brain ---
 
 class ChainBrain(Brain):
@@ -310,23 +331,13 @@ class ChainBrain(Brain):
         self.spoken.append([item, 0])
         await self.send_json({"type": "state", "state": "speaking"})
         await self.send_json({"type": "said", "id": item, "delta": text})
-        body = {"model": TTS_MODEL, "input": text[:4000], "voice": s["voice"], "response_format": "pcm",
-                "speed": s["speed"]}
-        sent, rest = 0, b""
-        async with self.http.post(self.urls.get("speech", f"{OPENAI}/audio/speech"), json=body,
-                                  headers={"Authorization": f"Bearer {api_key(self.keys_folder())}"},
-                                  timeout=aiohttp.ClientTimeout(total=60)) as r:
-            if r.status >= 400:
-                raise ChainError(f"Text-to-speech {PROBLEMS.get(r.status, 'did not work')}.")
-            async for chunk in r.content.iter_chunked(9600):
-                chunk, rest = rest + chunk, b""
-                if len(chunk) % 2:
-                    chunk, rest = chunk[:-1], chunk[-1:]
-                sent += len(chunk)
-                self.spoken[-1][1] += len(chunk) / BYTES_PER_MS
-                await self.send_audio(chunk)
-        seconds = sent / BYTES_PER_MS / 1000
-        self._charge("speaking", len(text) / 4 * TTS_PRICE["text_in"] / 1_000_000 + seconds / 60 * TTS_USD_PER_MINUTE)
+        url = self.urls.get("speech", f"{OPENAI}/audio/speech")
+        sent = 0
+        async for chunk in speech_chunks(self.http, api_key(self.keys_folder()), text, s, url):
+            sent += len(chunk)
+            self.spoken[-1][1] += len(chunk) / BYTES_PER_MS
+            await self.send_audio(chunk)
+        self._charge("speaking", speech_cost(text, sent))
         self._note("rabbit", text)
 
     async def _interrupt(self, played_ms):

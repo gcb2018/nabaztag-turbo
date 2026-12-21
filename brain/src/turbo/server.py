@@ -17,11 +17,11 @@ import re
 from pathlib import Path
 from urllib.parse import urlsplit
 
-from aiohttp import WSMsgType, web
+from aiohttp import ClientError, ClientSession, WSMsgType, web
 
 from . import memory
-from .brain import REALTIME_URL, SEARCH_URL, Brain
-from .chain import ChainBrain
+from .brain import BYTES_PER_MS, REALTIME_URL, SEARCH_URL, Brain
+from .chain import OPENAI, ChainBrain, ChainError, speech_chunks, speech_cost
 from .sources import Sources
 from . import vault as vaults
 from .history import History
@@ -184,8 +184,73 @@ async def put_settings(request):
     return web.json_response(_state(request.app))
 
 
+TURN, PLAYING_UNTIL, SENDING, ASLEEP, HANDLING = (
+    web.ResponseKey(name) for name in ("turn", "playing_until", "sending", "asleep", "handling")
+)
+
+
+async def speak(request):
+    """Send speech directly to the physical rabbit, outside its conversation."""
+    app = request.app
+    try:
+        data = await request.json()
+    except (ValueError, web.HTTPUnsupportedMediaType):
+        raise web.HTTPBadRequest(text="Send a JSON message.")
+    text = data.get("text") if isinstance(data, dict) else None
+    if not isinstance(text, str) or not 1 <= len(text.strip()) <= 500:
+        raise web.HTTPBadRequest(text="Enter a message of 1 to 500 characters.")
+    text = text.strip()
+    rabbits = [(b, ws) for b, ws in app[BODIES].items() if b.source == "rabbit" and not ws.closed]
+    if not rabbits:
+        raise web.HTTPServiceUnavailable(text="The rabbit is offline.")
+    if len(rabbits) != 1:
+        raise web.HTTPConflict(text="More than one rabbit is connected.")
+    brain, ws = rabbits[0]
+    if (ws.get(SENDING) or ws.get(HANDLING) or ws[PLAYING_UNTIL] > time.monotonic()
+            or brain.recording or not brain.idle.is_set()):
+        raise web.HTTPConflict(text="The rabbit is busy. Try again in a moment.")
+    if ws.get(ASLEEP):
+        raise web.HTTPConflict(text="The rabbit is asleep.")
+    settings = app[STORE].value
+    if app[SPEND].today() >= settings["daily_limit_usd"]:
+        raise web.HTTPForbidden(text="Today's spending limit has been reached.")
+    if not brain.key:
+        raise web.HTTPServiceUnavailable(text="There is no OpenAI key yet.")
+
+    ws[SENDING] = True
+    turn = ws[TURN]
+    audio = bytearray()
+    try:
+        url = app[CHAIN_URLS].get("speech", f"{OPENAI}/audio/speech")
+        async with ClientSession() as http:
+            async for chunk in speech_chunks(http, brain.key, text, settings, url):
+                audio.extend(chunk)
+                if len(audio) > 120_000 * BYTES_PER_MS:
+                    raise web.HTTPBadGateway(text="Audio too long. Try a shorter message.")
+        if not audio:
+            raise web.HTTPBadGateway(text="No audio was generated.")
+        cost = speech_cost(text, len(audio))
+        app[SPEND].add(cost)
+        app[HISTORY].cost(None, "speaking", cost)
+        for start in range(0, len(audio), 24000):
+            if ws.closed:
+                raise web.HTTPServiceUnavailable(text="The rabbit disconnected.")
+            if ws[TURN] != turn:
+                raise web.HTTPConflict(text="A button press interrupted the message.")
+            await brain.send_audio(bytes(audio[start:start + 24000]))
+        if ws[TURN] != turn:
+            raise web.HTTPConflict(text="A button press interrupted the message.")
+        await ws.send_json({"type": "state", "state": "done"})
+        return web.json_response({"sent": True})
+    except (ClientError, TimeoutError, ChainError, ConnectionError):
+        raise web.HTTPBadGateway(text="Could not send audio. Check the connection and speech settings.")
+    finally:
+        ws[SENDING] = False
+
+
 async def body_socket(request):
     ws = web.WebSocketResponse(heartbeat=20, max_msg_size=1 << 20)
+    ws[TURN], ws[PLAYING_UNTIL] = 0, 0
     await ws.prepare(request)
     app = request.app
 
@@ -195,6 +260,8 @@ async def body_socket(request):
 
     async def send_audio(pcm):
         if not ws.closed:
+            # The Pi queues audio and has no playback acknowledgement.
+            ws[PLAYING_UNTIL] = max(time.monotonic(), ws[PLAYING_UNTIL]) + len(pcm) / BYTES_PER_MS / 1000
             await ws.send_bytes(pcm)
 
     key = api_key(app[FOLDER])
@@ -220,9 +287,12 @@ async def body_socket(request):
             elif msg.type == WSMsgType.TEXT:
                 event = json.loads(msg.data)
                 if event.get("type") == "press":
+                    ws[TURN] += 1
+                    ws[PLAYING_UNTIL] = 0
                     if not key:
                         await send_json({"type": "error", "text": "There is no OpenAI key yet."})
                         continue
+                    ws[HANDLING] = True
                     if brain.kind != app[STORE].value["engine"]:  # the engine was changed in the settings
                         await brain.close()
                         app[BODIES].pop(brain, None)
@@ -231,9 +301,13 @@ async def body_socket(request):
                     played = event.get("played_ms")
                     await brain.press(played if isinstance(played, (int, float)) else 0, event.get("rate", 24000),
                                       event.get("channels", 1))
+                    ws[HANDLING] = False
                 elif event.get("type") == "release":
+                    ws[HANDLING] = True
                     await brain.release()
+                    ws[HANDLING] = False
                 elif event.get("type") == "health" and is_rabbit:
+                    ws[ASLEEP] = event.get("pynab") == "asleep"
                     app[RABBIT].update(health=clean_health(event), at=time.time())
                 elif event.get("type") == "log" and request.path == "/body":
                     for line in event.get("lines", [])[:50]:
@@ -414,6 +488,7 @@ def make_app(folder=CONFIG_DIR, url=REALTIME_URL, search_url=SEARCH_URL, lan=Fal
     app.router.add_get("/api/usage", usage)
     app.router.add_get("/api/logs", logs)
     app.router.add_get("/api/rabbit", rabbit)
+    app.router.add_post("/api/speak", speak)
     app.router.add_put("/api/balance", set_balance)
     app.router.add_get("/api/vault/folders", vault_folders)
     app.router.add_get("/api/sources", sources_status)

@@ -49,6 +49,22 @@ It installs the rabbit's program, connects it to the brain and waits until it's 
 
 To update: `git pull`, then run the same commands again. A restart cuts off a conversation in progress.
 
+## Send a spoken message
+
+Open **Send message** on the control page, type up to 500 characters and choose **Read aloud**.
+The brain sends the text to OpenAI for speech in the saved voice and speed. It counts toward the
+daily limit and stays out of conversation history. A button press can interrupt playback.
+
+From the computer running the brain, you can also use:
+
+```sh
+curl -fsS http://127.0.0.1:8765/api/speak -H 'Origin: http://127.0.0.1:8765' \
+  -H 'Content-Type: application/json' -d '{"text":"Dinner is ready!"}'
+```
+
+A successful response confirms audio was sent. The rabbit does not acknowledge playback.
+Messages are never queued for later. An offline rabbit returns HTTP 503 and a busy or sleeping one returns 409.
+
 ## Configuration
 
 Most settings are on the web page. Everything private stays in `~/.config/nabaztag-turbo`: API keys in
